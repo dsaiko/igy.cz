@@ -1,4 +1,4 @@
-.PHONY: help setup build dev preview clean deploy login whoami test test-e2e check-token
+.PHONY: help setup build dev preview clean deploy login whoami test test-e2e check-token og
 
 # Lokální overrides (CF_ACCOUNT_ID) — mimo git, viz Makefile.local.example.
 -include Makefile.local
@@ -27,6 +27,7 @@ help:
 	@echo "  make clean     — smaže dist/"
 	@echo "  make test      — jednotkové testy (ETag počítadlo návštěv)"
 	@echo "  make test-e2e  — build + kontrola stránky v Chrome (CHROME_PATH=…, E2E_OFFLINE=1)"
+	@echo "  make og        — přegeneruje public/og.png (náhled pro sdílení odkazu)"
 	@echo ""
 	@echo "  make whoami    — ověří API token (vypíše Pages projekty účtu)"
 	@echo "  make deploy    — build + nasazení na Cloudflare Pages (projekt $(CF_PROJECT))"
@@ -61,6 +62,9 @@ test: node_modules
 
 test-e2e: build
 	npm run test:e2e
+
+og: node_modules
+	node scripts/og.mjs
 
 check-token:
 	@test -n "$$CLOUDFLARE_DEPLOY_API_TOKEN" || { echo "CLOUDFLARE_DEPLOY_API_TOKEN není nastaven — vytvoř API token (Account → Cloudflare Pages → Edit) a exportuj ho, např. v ~/.bashrc"; exit 1; }
