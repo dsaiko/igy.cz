@@ -28,10 +28,15 @@ const GOATCOUNTER = 'https://igy.goatcounter.com/count';
 <meta property="og:url" content="https://www.igy.cz/" />
 <meta property="og:title" content="I Google You — vidím tě" />
 <meta property="og:description" content="Uvidíš, co o tobě tvůj prohlížeč beze slova prozradí. / See what your browser silently reveals." />
+<meta property="og:image" content="https://www.igy.cz/og.png" />
+<meta property="og:image:width" content="1200" />
+<meta property="og:image:height" content="630" />
 <meta name="twitter:card" content="summary_large_image" />
+<meta name="twitter:image" content="https://www.igy.cz/og.png" />
 <script is:inline>
-  /* Nastav jazyk co nejdřív, ať nebliká obojí. ?lang=cs|en → localStorage → en. */
-  (function(){var l='en';try{var q=(location.search.match(/[?&]lang=(cs|en)/)||[])[1];
+  /* Nastav jazyk co nejdřív, ať nebliká obojí. ?lang=cs|en → localStorage →
+     jazyk prohlížeče (čeština/slovenština → cs) → en. */
+  (function(){var l='en';try{if(/^(cs|sk)\b/i.test(navigator.language||''))l='cs';}catch(e){}try{var q=(location.search.match(/[?&]lang=(cs|en)/)||[])[1];
    if(q)l=q;else{var s=localStorage.getItem('lang');if(s==='cs'||s==='en')l=s;}}catch(e){}
    window.__lang=l;document.documentElement.classList.add('lang-'+l);})();
 </script>

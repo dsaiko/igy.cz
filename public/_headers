@@ -6,5 +6,5 @@
   X-Content-Type-Options: nosniff
   Referrer-Policy: no-referrer
   X-Frame-Options: DENY
-  Permissions-Policy: geolocation=(self), camera=(self), microphone=(self), interest-cohort=()
+  Permissions-Policy: geolocation=(self), camera=(self), microphone=(self)
   Cross-Origin-Opener-Policy: same-origin

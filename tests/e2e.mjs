@@ -79,7 +79,9 @@ async function open(opts = {}) {
     if (u.startsWith('https://gc.zgo.at/') && !OFFLINE) return req.continue();   // skutečná SRI kontrola
     return req.abort();
   });
-  await page.goto(ORIGIN + '/?lang=' + (opts.lang || 'en'), { waitUntil: 'domcontentloaded' });
+  // lang: null = bez ?lang (jazyk si stránka určí sama); query = další parametry adresy
+  const qs = [opts.lang === null ? '' : 'lang=' + (opts.lang || 'en'), opts.query || ''].filter(Boolean).join('&');
+  await page.goto(ORIGIN + '/' + (qs ? '?' + qs : ''), { waitUntil: 'domcontentloaded' });
   return page;
 }
 const close = (p) => (p.browserContext() === browser.defaultBrowserContext() ? p.close() : p.browserContext().close());
@@ -355,6 +357,52 @@ for (const def of [false, true]) {
   const story = await text(page, 'ds-story');
   check('CS report wording', /Subjekt používá/.test(story) && /Jazyk prohlížeče je/.test(story) && !/zhruba ~/.test(story), story.slice(0, 160));
   await close(page);
+}
+
+// ===================== odkud přišel, formulář, GPC, země, jazyk, og =====================
+{
+  // referrer podvrhneme přímo: z https na http://localhost by ho prohlížeč zahodil
+  const page = await open({ query: 'fbclid=IwAR0abc&utm_source=newsletter',
+    init: () => { Object.defineProperty(Document.prototype, 'referrer', { get: () => 'https://www.facebook.com/some/post', configurable: true }); } });
+  await sleep(5500); await scrollThrough(page);
+  const from = await text(page, 'v-from');
+  check('arrival: referrer + click ID + campaign', /from facebook\.com/.test(from) && /Facebook \/ Instagram \(fbclid\)/.test(from) && /newsletter/.test(from), from);
+  check('arrival in the report', /arrived from facebook\.com/.test(await text(page, 'ds-story')), (await text(page, 'ds-story')).slice(0, 200));
+  await close(page);
+}
+{
+  const page = await open({ whoami: { geo: { country: 'JP', countryName: { cs: 'JP', en: 'JP' } } },
+    init: () => { Object.defineProperty(Navigator.prototype, 'globalPrivacyControl', { get: () => true, configurable: true }); } });
+  await sleep(5500); await scrollThrough(page);
+  check('arrival: direct visit says so', /^directly/.test(await text(page, 'v-from')), await text(page, 'v-from'));
+  check('country name from Intl, not the server list (JP → Japan)', /^Japan/.test(await text(page, 'v-country')), await text(page, 'v-country'));
+  check('GPC on is reported next to DNT', /DNT off/.test(await text(page, 'v-dnt')) && /GPC on/.test(await text(page, 'v-dnt')), await text(page, 'v-dnt'));
+  // formulář: napiš, smaž, napiš jinak — nic se neodesílá, a přesto je vše vidět
+  await page.$eval('#leak-in', (e) => e.scrollIntoView({ block: 'center', behavior: 'instant' }));
+  await page.type('#leak-in', 'tajne@heslo.cz', { delay: 30 });
+  for (let i = 0; i < 8; i++) await page.keyboard.press('Backspace');
+  await page.type('#leak-in', 'example.com', { delay: 30 });
+  await sleep(1300);
+  const leak = await text(page, 'leak-out');
+  check('form: live value, deleted text, rhythm, e-mail', /I see: tajne@example\.com/.test(leak) && /deleted 8 chars/.test(leak) && /tajne@heslo\.cz/.test(leak) && /\d+ ms/.test(leak) && /looks like an e-mail/.test(leak), leak);
+  check('form: unsubmitted text lands in the report', /typed tajne@example\.com into the form/.test(await text(page, 'ds-story')), (await text(page, 'ds-story')).slice(-220));
+  await page.click('.langpill button[data-lang="cs"]'); await sleep(200);
+  check('form output follows CS switch', /Vidím: /.test(await text(page, 'leak-out')) && /Japonsko/.test(await text(page, 'v-country')), await text(page, 'leak-out'));
+  await close(page);
+}
+for (const [nav, want] of [['cs-CZ', 'cs'], ['sk-SK', 'cs'], ['de-DE', 'en']]) {
+  const page = await open({ lang: null, initArg: nav,
+    init: (l) => { Object.defineProperty(Navigator.prototype, 'language', { get: () => l, configurable: true }); } });
+  await sleep(300);
+  const got = await page.evaluate(() => document.documentElement.className.match(/lang-(\w+)/)[1]);
+  check(`default language from the browser: ${nav} → ${want}`, got === want, got);
+  await close(page);
+}
+{
+  const og = (HTML.match(/property="og:image" content="([^"]+)"/) || [])[1];
+  const png = fs.existsSync(ROOT + 'dist/og.png') ? fs.readFileSync(ROOT + 'dist/og.png') : null;
+  check('og:image points at a 1200×630 PNG shipped in dist', og === 'https://www.igy.cz/og.png' && png && png.readUInt32BE(16) === 1200 && png.readUInt32BE(20) === 630, og);
+  check('_headers: no dead interest-cohort policy', !/interest-cohort/.test(fs.readFileSync(ROOT + 'dist/_headers', 'utf8')));
 }
 
 // ===================== GoatCounter se SRI (síť) =====================
