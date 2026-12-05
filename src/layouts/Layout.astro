@@ -34,10 +34,12 @@ const GOATCOUNTER = 'https://igy.goatcounter.com/count';
 <meta name="twitter:card" content="summary_large_image" />
 <meta name="twitter:image" content="https://www.igy.cz/og.png" />
 <script is:inline>
-  /* Nastav jazyk co nejdřív, ať nebliká obojí. ?lang=cs|en → localStorage →
-     jazyk prohlížeče (čeština/slovenština → cs) → en. */
+  /* Nastav jazyk co nejdřív, ať nebliká obojí. ?lang=cs|en → vlastní volba
+     (localStorage 'lang-choice', ukládá jen klik na vlajku) → jazyk prohlížeče
+     (čeština/slovenština → cs) → en. Starý klíč 'lang' se zapisoval při každé
+     návštěvě, takže o volbě nic neříká — nečteme ho. */
   (function(){var l='en';try{if(/^(cs|sk)\b/i.test(navigator.language||''))l='cs';}catch(e){}try{var q=(location.search.match(/[?&]lang=(cs|en)/)||[])[1];
-   if(q)l=q;else{var s=localStorage.getItem('lang');if(s==='cs'||s==='en')l=s;}}catch(e){}
+   if(q)l=q;else{var s=localStorage.getItem('lang-choice');if(s==='cs'||s==='en')l=s;}}catch(e){}
    window.__lang=l;document.documentElement.classList.add('lang-'+l);})();
 </script>
 <title>{titleCs}</title>
@@ -137,7 +139,7 @@ const GOATCOUNTER = 'https://igy.goatcounter.com/count';
   <script is:inline define:vars={{ titleCs, titleEn }}>
     (function(){
       var TITLES = { cs: titleCs, en: titleEn };
-      function apply(l){
+      function apply(l, save){
         document.documentElement.classList.remove('lang-cs','lang-en');
         document.documentElement.classList.add('lang-'+l);
         document.documentElement.lang = l;
@@ -145,22 +147,25 @@ const GOATCOUNTER = 'https://igy.goatcounter.com/count';
         document.querySelectorAll('.langpill button').forEach(function(b){
           b.classList.toggle('on', b.dataset.lang === l);
         });
-        try { localStorage.setItem('lang', l); } catch(e){}
+        if (save) try { localStorage.setItem('lang-choice', l); localStorage.removeItem('lang'); } catch(e){}
         window.__lang = l;
         if (typeof window.onLangChange === 'function') window.onLangChange(l);
       }
-      window.setLang = apply;
+      window.setLang = function(l){ apply(l, true); };
       document.querySelectorAll('.langpill button').forEach(function(b){
-        b.addEventListener('click', function(){ apply(b.dataset.lang); });
+        b.addEventListener('click', function(){ apply(b.dataset.lang, true); });
       });
       apply(window.__lang || 'en');
     })();
   </script>
 
   {/* Verzovaný count.v5.js + SRI: stránka získává svolení ke kameře/mikrofonu/GPS,
-      cizí skript nesmí jít podvrhnout. Hash z goatcounter.com/help/countjs-versions. */}
+      cizí skript nesmí jít podvrhnout. Hash z goatcounter.com/help/countjs-versions.
+      Pevná cesta "/": bez ní by count.js poslal i query string, tedy fbclid, mc_eid
+      a další ID, která si návštěvník přinesl v odkazu. */}
   {GOATCOUNTER && (
     <script is:inline async src="https://gc.zgo.at/count.v5.js" data-goatcounter={GOATCOUNTER}
+      data-goatcounter-settings='{"path":"/"}'
       crossorigin="anonymous"
       integrity="sha384-atnOLvQb9t+jTSipvd75X2yginT4PjVbqDdlJAmxMm+wYElFmeR6EmLP5bYeoRVQ"></script>
   )}

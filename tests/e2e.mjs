@@ -54,13 +54,14 @@ async function open(opts = {}) {
   await page.emulateTimezone(opts.tz || 'Europe/Prague');
   if (opts.ua) await page.setUserAgent(opts.ua);
   if (opts.init) await page.evaluateOnNewDocument(opts.init, opts.initArg);
-  page.stats = { etag: 0, errors: [] };
+  page.stats = { etag: 0, errors: [], reqs: [] };
   const onErr = (t) => { page.stats.errors.push(t); allErrors.push(t); };
   page.on('pageerror', (e) => onErr(String(e)));
   page.on('console', (m) => { if (m.type() === 'error' && !/Failed to load resource|ERR_FAILED/.test(m.text())) onErr(m.text()); });
   await page.setRequestInterception(true);
   page.on('request', async (req) => {
     const u = req.url();
+    page.stats.reqs.push(u + ' ' + (req.postData() || ''));   // i ty, které níž zahodíme
     if (u.split('?')[0] === ORIGIN + '/') return req.respond({ status: 200, contentType: 'text/html; charset=utf-8', body: HTML });
     if (u.startsWith(ORIGIN + '/api/whoami')) {
       if (opts.whoamiDelay) await sleep(opts.whoamiDelay);
@@ -384,7 +385,7 @@ for (const def of [false, true]) {
   await page.type('#leak-in', 'example.com', { delay: 30 });
   await sleep(1300);
   const leak = await text(page, 'leak-out');
-  check('form: live value, deleted text, rhythm, e-mail', /I see: tajne@example\.com/.test(leak) && /deleted 8 chars/.test(leak) && /tajne@heslo\.cz/.test(leak) && /\d+ ms/.test(leak) && /looks like an e-mail/.test(leak), leak);
+  check('form: live value, deleted text, rhythm, e-mail', /I see: tajne@example\.com/.test(leak) && /deleted 8 chars\. Before that it said: tajne@heslo\.cz/.test(leak) && /tajne@heslo\.cz/.test(leak) && /\d+ ms/.test(leak) && /looks like an e-mail/.test(leak), leak);
   check('form: unsubmitted text lands in the report', /typed tajne@example\.com into the form/.test(await text(page, 'ds-story')), (await text(page, 'ds-story')).slice(-220));
   await page.click('.langpill button[data-lang="cs"]'); await sleep(200);
   check('form output follows CS switch', /Vidím: /.test(await text(page, 'leak-out')) && /Japonsko/.test(await text(page, 'v-country')), await text(page, 'leak-out'));
@@ -396,6 +397,81 @@ for (const [nav, want] of [['cs-CZ', 'cs'], ['sk-SK', 'cs'], ['de-DE', 'en']]) {
   await sleep(300);
   const got = await page.evaluate(() => document.documentElement.className.match(/lang-(\w+)/)[1]);
   check(`default language from the browser: ${nav} → ${want}`, got === want, got);
+  await close(page);
+}
+{
+  // víc click ID bez referreru: každé ke své síti; řádek nesmí čekat na /api/whoami
+  const page = await open({ query: 'gclid=abc&fbclid=IwAR0abc', whoamiDelay: 4000 });
+  await sleep(1500);
+  const early = await text(page, 'v-from');
+  check('arrival row does not wait for /api/whoami', /tagged by/.test(early) && (await text(page, 'v-ip')) === '…', early);
+  await sleep(4500); await scrollThrough(page);
+  const from = await text(page, 'v-from'), story = await text(page, 'ds-story');
+  check('arrival: each click ID is attributed to its own network', /Facebook \/ Instagram \(fbclid\), Google Ads \(gclid\)/.test(from), from);
+  check('report: tagged link without referrer names every network', /arrived through a tagged link and the click carries an ID from Facebook \/ Instagram \+ Google Ads/.test(story), story.slice(0, 260));
+  await close(page);
+}
+{
+  // vlastní host jako referrer se nepočítá; kampaň sama stačí na větu ve spisu a nesmí se vykreslit jako HTML
+  const page = await open({ query: 'utm_source=' + encodeURIComponent('<i id=xssutm>n</i>'),
+    init: (o) => { Object.defineProperty(Document.prototype, 'referrer', { get: () => o + '/x', configurable: true }); }, initArg: ORIGIN });
+  await sleep(5500); await scrollThrough(page);
+  const from = await text(page, 'v-from'), story = await text(page, 'ds-story');
+  check('arrival: same-host referrer is ignored, campaign shown literally', !/from localhost|from 127/.test(from) && from.includes('campaign "<i id=xssutm>n</i>"'), from);
+  check('report: campaign-only arrival is mentioned, as text', story.includes('link from the campaign <i id=xssutm>n</i>') && !/arrived from/.test(story), story.slice(0, 260));
+  check('campaign value creates no element', await page.evaluate(() => !document.getElementById('xssutm')));
+  await close(page);
+}
+{
+  // formulář: přepsání výběru, úplné smazání, dlouhý text, značky — a nic z toho nesmí odejít
+  const page = await open();
+  await sleep(5500); await scrollThrough(page);
+  await page.$eval('#leak-in', (e) => e.scrollIntoView({ block: 'center', behavior: 'instant' }));
+  const selectAll = () => page.$eval('#leak-in', (e) => { e.focus(); e.select(); });
+  await page.type('#leak-in', 'old@example.com', { delay: 20 });
+  await selectAll(); await page.keyboard.sendCharacter('new@example.com');   // stejně dlouhá náhrada
+  let leak = await text(page, 'leak-out');
+  check('form: equal-length replacement counts as a deletion', /I see: new@example\.com/.test(leak) && /deleted 3 chars\. Before that it said: old@example\.com/.test(leak), leak);
+  await selectAll(); await page.keyboard.press('Backspace'); await sleep(1300);
+  leak = await text(page, 'leak-out');
+  check('form: erased field still shows what was there', /\(empty field\)/.test(leak) && /deleted 15 chars\. Before that it said: new@example\.com/.test(leak), leak);
+  check('report keeps fully erased text', /typed new@example\.com into the form/.test(await text(page, 'ds-story')), (await text(page, 'ds-story')).slice(-220));
+  await page.type('#leak-in', 'ab', { delay: 20 }); await page.keyboard.press('Backspace'); await page.type('#leak-in', 'cdef', { delay: 20 }); await page.keyboard.press('Backspace');
+  leak = await text(page, 'leak-out');
+  check('form: deleted count belongs to the shown previous text', /deleted 1 chars\. Before that it said: acdef/.test(leak), leak);
+  await selectAll(); await page.keyboard.sendCharacter('<i id=xssleak>SYNTH-SECRET-1</i>-' + 'x'.repeat(30));
+  await page.keyboard.press('Backspace'); await page.keyboard.press('Enter'); await sleep(1300);
+  leak = await text(page, 'leak-out'); const story = await text(page, 'ds-story');
+  check('form: markup is shown literally in live value, deleted text and report',
+    leak.includes('I see: <i id=xssleak>SYNTH-SECRET-1</i>') && leak.includes('Before that it said: <i id=xssleak>') && story.includes('typed <i id=xssleak>SYNTH-SECRET-1</i>') &&
+    await page.evaluate(() => !document.getElementById('xssleak')), leak);
+  check('report truncates long form text to 40 chars', /typed .{40}… into the form/.test(story), story.slice(-220));
+  const sent = page.stats.reqs.filter((r) => /SYNTH-SECRET|old@example|new@example|old%40|new%40|igy-demo/.test(r));
+  check('form: typed text never leaves the browser (no request, no submit on Enter)', sent.length === 0 && page.url().split('?')[0] === ORIGIN + '/', sent.join(' | ') || page.url());
+  await close(page);
+}
+{
+  // ?lang= a vlastní volba mají přednost před jazykem prohlížeče; odvozený jazyk se neukládá
+  const CS_NAV = (store) => { Object.defineProperty(Navigator.prototype, 'language', { get: () => 'cs-CZ', configurable: true });
+    try { if (store) localStorage.setItem(store[0], store[1]); } catch (e) {} };
+  const langOf = (page) => page.evaluate(() => document.documentElement.className.match(/lang-(\w+)/)[1]);
+  let page = await open({ lang: 'en', init: CS_NAV }); await sleep(300);
+  check('?lang=en beats a Czech browser', (await langOf(page)) === 'en');
+  await close(page);
+  page = await open({ lang: null, init: CS_NAV, initArg: ['lang-choice', 'en'] }); await sleep(300);
+  check('a stored explicit choice beats a Czech browser', (await langOf(page)) === 'en');
+  await close(page);
+  page = await open({ lang: null, init: CS_NAV, initArg: ['lang', 'en'] }); await sleep(300);
+  check('legacy auto-saved "lang" value does not pin English', (await langOf(page)) === 'cs', await langOf(page));
+  check('an inferred language is not saved as a choice', await page.evaluate(() => localStorage.getItem('lang-choice') === null));
+  await page.click('.langpill button[data-lang="en"]'); await sleep(200);
+  check('a flag click is saved as the choice', await page.evaluate(() => localStorage.getItem('lang-choice') === 'en' && localStorage.getItem('lang') === null));
+  await close(page);
+}
+{
+  const page = await open(); await sleep(300);
+  const gcPath = await page.evaluate(() => { const s = document.querySelector('script[data-goatcounter]'); return s ? JSON.parse(s.dataset.goatcounterSettings || '{}').path : 'no script'; });
+  check('GoatCounter is pinned to path "/" (no query string with click IDs)', gcPath === '/', String(gcPath));
   await close(page);
 }
 {

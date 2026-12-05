@@ -843,7 +843,7 @@ const fpRows = [
     ['yclid', 'Yandex'], ['sznclid', 'Seznam Sklik']
   ];
   function collectArrival(){
-    var a = { ref: '', tags: [], utm: '' };
+    var a = { ref: '', tags: [], nets: [], utm: '' };
     try {
       var r = document.referrer ? new URL(document.referrer) : null;
       if (r && r.hostname && r.hostname !== location.hostname) a.ref = r.hostname.replace(/^www\./, '');
@@ -851,6 +851,12 @@ const fpRows = [
     try {
       var q = new URLSearchParams(location.search);
       CLICK_IDS.forEach(function(c){ if (q.get(c[0])) a.tags.push({ key: c[0], who: c[1] }); });
+      // víc ID v jednom odkazu → každé ke své síti
+      a.tags.forEach(function(t){
+        var n = a.nets.filter(function(x){ return x.who === t.who; })[0];
+        if (!n) a.nets.push(n = { who: t.who, keys: [] });
+        n.keys.push(t.key);
+      });
       a.utm = (q.get('utm_source') || '').slice(0, 40);
     } catch(e){}
     S.arrival = a;
@@ -859,7 +865,7 @@ const fpRows = [
     var a = S.arrival; if (!a) return null;
     var parts = [];
     if (a.ref) parts.push(tr('z webu ', 'from ') + a.ref);
-    if (a.tags.length) parts.push(tr('odkaz ti označil ', 'your link was tagged by ') + a.tags[0].who + ' (' + a.tags.map(function(t){ return t.key; }).join(', ') + ')' +
+    if (a.tags.length) parts.push(tr('odkaz ti označil ', 'your link was tagged by ') + a.nets.map(function(n){ return n.who + ' (' + n.keys.join(', ') + ')'; }).join(', ') +
       tr(' — ten klik má vlastní ID', ' — that click has its own ID'));
     if (a.utm) parts.push(tr('kampaň „', 'campaign "') + a.utm + tr('“', '"'));
     return parts.length ? parts.join('  ·  ') : null;
@@ -967,10 +973,8 @@ const fpRows = [
         set(id, tr('(jen na nasazeném webu)', '(only on deployed site)'));
       });
       renderConn();
-      renderArrival();
       return;
     }
-    renderArrival();
     set('ip', d.ip, 'hot');
     set('ipver', d.ipVersion ? ('IPv' + d.ipVersion) : null);
     set('city', d.geo.city);
@@ -1711,7 +1715,7 @@ const fpRows = [
     var vEl = document.getElementById('origin-verdict');
     var nEl = document.getElementById('origin-note');
     if (best){
-      var nm = CNAME[best] ? CNAME[best][T()] : best;
+      var nm = countryLabel({ country: best }) || best;
       vEl.textContent = (FLAG[best]||'🏳️') + '  ' + nm;
       nEl.innerHTML = tr(
         'Souhlasí <b style="color:var(--accent)">' + bestN + '</b> z ' + total + ' hlasů. Odhaduju, že jsi z téhle země — i kdyby IP tvrdila něco jiného.',
@@ -1920,15 +1924,25 @@ const fpRows = [
   function initLeak(){
     var inp = document.getElementById('leak-in'); if (!inp) return;
     // peak = co v poli bylo těsně před posledním mazáním (to "napsal a smazal")
+    // deleted = kolik znaků zmizelo v tom posledním mazání (patří k peak)
     var L = S.leak = { val: '', peak: '', deleted: 0, n: 0, gaps: 0, last: 0, deleting: false };
-    inp.addEventListener('input', function(){
-      var v = inp.value, now = Date.now();
-      if (v.length < L.val.length){
-        if (!L.deleting) L.peak = L.val;
-        L.deleted += L.val.length - v.length; L.deleting = true;
-      } else {
+    inp.addEventListener('input', function(e){
+      var v = inp.value, o = L.val, now = Date.now();
+      // Kolik znaků starého textu zmizelo: co nezůstalo jako společný začátek
+      // a konec. Chytí i přepsání výběru stejně dlouhým nebo delším textem.
+      var p = 0, s = 0, m = Math.min(o.length, v.length);
+      while (p < m && o.charCodeAt(p) === v.charCodeAt(p)) p++;
+      while (s < m - p && o.charCodeAt(o.length - 1 - s) === v.charCodeAt(v.length - 1 - s)) s++;
+      var gone = o.length - p - s;
+      if (gone > 0){
+        if (!L.deleting){ L.peak = o; L.deleted = 0; }
+        L.deleted += gone;
+      }
+      // série mazání pokračuje jen čistým mazáním; přepsání výběru ji uzavře
+      L.deleting = gone > 0 && v.length < o.length;
+      // rytmus počítáme jen z psaní po znaku, ne z vložení ze schránky
+      if (!gone && (!e || !e.inputType || e.inputType === 'insertText')){
         if (L.last && now - L.last < 2000){ L.gaps += now - L.last; L.n++; }
-        L.deleting = false;
       }
       L.last = now; L.val = v;
       renderLeak();
@@ -2045,9 +2059,13 @@ const fpRows = [
     }
     // odkud přišel
     var ar = S.arrival;
-    if (ar && (ar.ref || ar.tags.length)){
-      var s0 = ar.ref ? tr('Přišel z webu ' + B(ar.ref), 'They arrived from ' + B(ar.ref)) : tr('Přišel přes označený odkaz', 'They arrived through a tagged link');
-      if (ar.tags.length) s0 += tr(' a klik nese ID sítě ' + B(ar.tags[0].who), ' and the click carries an ID from ' + B(ar.tags[0].who));
+    if (ar && (ar.ref || ar.tags.length || ar.utm)){
+      var s0 = ar.ref ? tr('Přišel z webu ' + B(ar.ref), 'They arrived from ' + B(ar.ref))
+        : ar.tags.length ? tr('Přišel přes označený odkaz', 'They arrived through a tagged link')
+        : tr('Přišel přes odkaz z kampaně ' + B(ar.utm), 'They arrived through a link from the campaign ' + B(ar.utm));
+      var who = ar.nets.map(function(n){ return B(n.who); }).join(' + ');
+      if (ar.tags.length) s0 += tr(' a klik nese ID od ' + who, ' and the click carries an ID from ' + who);
+      if (ar.utm && (ar.ref || ar.tags.length)) s0 += tr(', kampaň ' + B(ar.utm), ', campaign ' + B(ar.utm));
       out.push(s0 + '.');
     }
     // jazyk + klávesnice
@@ -2136,7 +2154,7 @@ const fpRows = [
     } else if (S.whoami && S.whoami !== false && S.whoami.geo){
       var g = S.whoami.geo, cn = countryLabel(g);
       loc = [g.city, cn].filter(Boolean).join(', ') || '—';
-    } else if (S.originBest){ loc = CNAME[S.originBest] ? CNAME[S.originBest][T()] : S.originBest; }
+    } else if (S.originBest){ loc = countryLabel({ country: S.originBest }) || S.originBest; }
     setText('ds-loc', loc);
     setText('ds-ip', (S.whoami && S.whoami !== false && S.whoami.ip) ? S.whoami.ip : tr('(jen na nasazeném webu)', '(only on deployed site)'));
     var gd = guessDevice();
@@ -2195,6 +2213,7 @@ const fpRows = [
   // Přerenderuj vše jazykově závislé z uloženého stavu (při přepnutí CZ/EN).
   function rerenderAll(){
     renderNet();
+    renderArrival();
     renderWebRTC();
     if (heroDone && !heroTyping) renderHeroFinal();
     if (S.device) renderDevice();
@@ -2209,6 +2228,7 @@ const fpRows = [
 
   function start(){
     collectArrival();
+    renderArrival();   // čistě lokální údaj, nečeká na /api/whoami
     initBehavior();
     initLeak();
     // pro hero a spis potřebujeme tyhle hned, ne až po doscrollování

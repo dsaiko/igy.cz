@@ -40,7 +40,7 @@ make dev        # astro dev (no CF functions; /api/* falls back)
 make preview    # build + wrangler pages dev — runs WITH the functions
 make build      # production build → dist/
 make test       # unit tests (ETag visit counter), no dependencies
-make test-e2e   # build + ~70 checks in real Chrome (puppeteer-core)
+make test-e2e   # build + ~90 checks in real Chrome (puppeteer-core)
 make og         # regenerate public/og.png (link preview image)
 ```
 
@@ -73,7 +73,7 @@ igy.cz stores nothing about you. All detection runs client‑side; the server is
 - a public STUN server for the WebRTC demo,
 - OpenStreetMap tiles for the location maps,
 - **only if you grant precise location:** your GPS coordinates to [OpenStreetMap Nominatim](https://nominatim.org) to look up the street address,
-- a cookieless page‑view count to [GoatCounter](https://www.goatcounter.com) (honours Do Not Track; the script is pinned with Subresource Integrity).
+- a cookieless page‑view count to [GoatCounter](https://www.goatcounter.com) (always for the path `/`, so click IDs in your link are not passed on; honours Do Not Track; the script is pinned with Subresource Integrity).
 
 ## License
 
