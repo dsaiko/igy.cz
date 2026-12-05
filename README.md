@@ -32,7 +32,7 @@ Everything is computed **in your browser**. The server (two tiny Cloudflare Page
 
 ## Local development
 
-Requires Node.js and (for deploy) a Cloudflare account.
+Requires Node.js ≥ 22.23.4 (Astro 7.4) and, for deploy, a Cloudflare account.
 
 ```bash
 make setup      # npm install
