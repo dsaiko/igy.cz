@@ -159,15 +159,25 @@ const GOATCOUNTER = 'https://igy.goatcounter.com/count';
     })();
   </script>
 
-  {/* Verzovaný count.v5.js + SRI: stránka získává svolení ke kameře/mikrofonu/GPS,
-      cizí skript nesmí jít podvrhnout. Hash z goatcounter.com/help/countjs-versions.
-      Pevná cesta "/": bez ní by count.js poslal i query string, tedy fbclid, mc_eid
-      a další ID, která si návštěvník přinesl v odkazu. */}
+  {/* Počítadlo návštěv bez cizího skriptu: jeden požadavek na pixel GoatCounteru.
+      count.js posílal celý query string (parametr q), tedy i fbclid, mc_eid a další
+      ID z odkazu, a to nejde vypnout. Tady odchází jen pevná cesta "/", titulek,
+      velikost obrazovky a host, ze kterého návštěvník přišel. DNT i GPC = nepočítat. */}
   {GOATCOUNTER && (
-    <script is:inline async src="https://gc.zgo.at/count.v5.js" data-goatcounter={GOATCOUNTER}
-      data-goatcounter-settings='{"path":"/"}'
-      crossorigin="anonymous"
-      integrity="sha384-atnOLvQb9t+jTSipvd75X2yginT4PjVbqDdlJAmxMm+wYElFmeR6EmLP5bYeoRVQ"></script>
+    <script is:inline define:vars={{ GOATCOUNTER }}>
+      (function(){
+        try {
+          if (navigator.doNotTrack === '1' || navigator.globalPrivacyControl === true) return;
+          if (window !== window.parent) return;
+          if (/^(localhost$|127\.|10\.|192\.168\.|0\.0\.0\.0$)/.test(location.hostname) && !window.__gcTest) return;
+          var enc = encodeURIComponent, ref = '';
+          try { var r = new URL(document.referrer); if (r.hostname !== location.hostname) ref = r.origin; } catch(e){}
+          new Image().src = GOATCOUNTER + '?p=%2F&t=' + enc(document.title) + (ref ? '&r=' + enc(ref) : '') +
+            '&s=' + enc([screen.width, screen.height, window.devicePixelRatio || 1].join(',')) +
+            '&rnd=' + Math.random().toString(36).slice(2, 7);
+        } catch(e){}
+      })();
+    </script>
   )}
 </body>
 </html>

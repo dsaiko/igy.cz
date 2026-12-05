@@ -26,7 +26,7 @@ help:
 	@echo "  make preview   — build + wrangler pages dev (S CF funkcemi na http://localhost:$(PREVIEW_PORT))"
 	@echo "  make clean     — smaže dist/"
 	@echo "  make test      — jednotkové testy (ETag počítadlo návštěv)"
-	@echo "  make test-e2e  — build + kontrola stránky v Chrome (CHROME_PATH=…, E2E_OFFLINE=1)"
+	@echo "  make test-e2e  — build + kontrola stránky v Chrome (CHROME_PATH=…)"
 	@echo "  make og        — přegeneruje public/og.png (náhled pro sdílení odkazu)"
 	@echo ""
 	@echo "  make whoami    — ověří API token (vypíše Pages projekty účtu)"

@@ -44,7 +44,7 @@ make test-e2e   # build + ~90 checks in real Chrome (puppeteer-core)
 make og         # regenerate public/og.png (link preview image)
 ```
 
-The e2e check needs a local Chrome/Chromium: it uses the first one found in `/usr/bin/google-chrome`, `/usr/bin/google-chrome-stable`, `/usr/bin/chromium-browser`, `/usr/bin/chromium` or macOS `/Applications/Google Chrome.app`; set `CHROME_PATH` to override. `E2E_OFFLINE=1` skips the one check that goes to the network (GoatCounter + SRI).
+The e2e check needs a local Chrome/Chromium: it uses the first one found in `/usr/bin/google-chrome`, `/usr/bin/google-chrome-stable`, `/usr/bin/chromium-browser`, `/usr/bin/chromium` or macOS `/Applications/Google Chrome.app`; set `CHROME_PATH` to override.
 
 Copy `Makefile.local.example` → `Makefile.local` and set your `CF_ACCOUNT_ID`.
 
@@ -73,7 +73,7 @@ igy.cz stores nothing about you. All detection runs client‑side; the server is
 - a public STUN server for the WebRTC demo,
 - OpenStreetMap tiles for the location maps,
 - **only if you grant precise location:** your GPS coordinates to [OpenStreetMap Nominatim](https://nominatim.org) to look up the street address,
-- a cookieless page‑view count to [GoatCounter](https://www.goatcounter.com) (always for the path `/`, so click IDs in your link are not passed on; honours Do Not Track; the script is pinned with Subresource Integrity).
+- a cookieless page‑view count to [GoatCounter](https://www.goatcounter.com): one pixel request with a fixed path `/`, the page title, screen size and the host you came from. No third‑party script, and the query string (click IDs in your link) is never passed on. Not sent at all with Do Not Track or Global Privacy Control.
 
 ## License
 
