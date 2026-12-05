@@ -3,7 +3,6 @@
 //   CHROME_PATH=…  cesta k Chrome/Chromium (default: první existující z
 //                  /usr/bin/google-chrome(-stable), /usr/bin/chromium(-browser),
 //                  macOS /Applications/Google Chrome.app)
-//   E2E_OFFLINE=1  přeskočí jediný test, který jde na síť (GoatCounter + SRI)
 //
 // Stránka se servíruje z dist/index.html přes request interception; /api/*
 // jsou podvržené, ostatní externí requesty se zahazují. Hlídá hlavně to, co
@@ -27,7 +26,6 @@ if (!CHROME) {
   console.error('Chrome/Chromium nenalezen — nastav CHROME_PATH. Zkoušeno: ' + CHROME_CANDIDATES.join(', '));
   process.exit(1);
 }
-const OFFLINE = !!process.env.E2E_OFFLINE;
 const ORIGIN = 'http://localhost:8093';
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
@@ -77,7 +75,6 @@ async function open(opts = {}) {
       await sleep(opts.nominatimDelay ? opts.nominatimDelay(lat) : 50);
       return req.respond({ status: 200, contentType: 'application/json', headers: { 'access-control-allow-origin': '*' }, body: JSON.stringify({ display_name: 'ADDR ' + lat }) });
     }
-    if (u.startsWith('https://gc.zgo.at/') && !OFFLINE) return req.continue();   // skutečná SRI kontrola
     return req.abort();
   });
   // lang: null = bez ?lang (jazyk si stránka určí sama); query = další parametry adresy
@@ -469,9 +466,23 @@ for (const [nav, want] of [['cs-CZ', 'cs'], ['sk-SK', 'cs'], ['de-DE', 'en']]) {
   await close(page);
 }
 {
-  const page = await open(); await sleep(300);
-  const gcPath = await page.evaluate(() => { const s = document.querySelector('script[data-goatcounter]'); return s ? JSON.parse(s.dataset.goatcounterSettings || '{}').path : 'no script'; });
-  check('GoatCounter is pinned to path "/" (no query string with click IDs)', gcPath === '/', String(gcPath));
+  // počítadlo: jeden pixel, pevná cesta, nic z query stringu; DNT/GPC = žádný požadavek
+  const gcOf = (page) => page.stats.reqs.filter((r) => /goatcounter\.com|zgo\.at/.test(r));
+  let page = await open({ query: 'fbclid=GCLEAK123&mc_eid=GCLEAK456&utm_source=GCLEAK789', init: () => { window.__gcTest = true; } });
+  await sleep(800);
+  let gc = gcOf(page);
+  const q = gc.length ? new URL(gc[0].split(' ')[0]).searchParams : new URLSearchParams();
+  check('page view is one pixel request for path "/"', gc.length === 1 && gc[0].startsWith('https://igy.goatcounter.com/count?') && q.get('p') === '/', gc.join(' | '));
+  check('page view carries no query string or click IDs', gc.length === 1 && !/GCLEAK|fbclid|mc_eid/.test(gc[0]) && !q.has('q'), gc.join(' | '));
+  check('no third-party script is loaded', !/<script[^>]+src=/.test(HTML));
+  await close(page);
+  page = await open({ init: () => { window.__gcTest = true; Object.defineProperty(Navigator.prototype, 'doNotTrack', { get: () => '1', configurable: true }); } });
+  await sleep(800);
+  check('Do Not Track: no page view is sent', gcOf(page).length === 0, gcOf(page).join(' | '));
+  await close(page);
+  page = await open({ init: () => { window.__gcTest = true; Object.defineProperty(Navigator.prototype, 'globalPrivacyControl', { get: () => true, configurable: true }); } });
+  await sleep(800);
+  check('Global Privacy Control: no page view is sent', gcOf(page).length === 0, gcOf(page).join(' | '));
   await close(page);
 }
 {
@@ -479,15 +490,6 @@ for (const [nav, want] of [['cs-CZ', 'cs'], ['sk-SK', 'cs'], ['de-DE', 'en']]) {
   const png = fs.existsSync(ROOT + 'dist/og.png') ? fs.readFileSync(ROOT + 'dist/og.png') : null;
   check('og:image points at a 1200×630 PNG shipped in dist', og === 'https://www.igy.cz/og.png' && png && png.readUInt32BE(16) === 1200 && png.readUInt32BE(20) === 630, og);
   check('_headers: no dead interest-cohort policy', !/interest-cohort/.test(fs.readFileSync(ROOT + 'dist/_headers', 'utf8')));
-}
-
-// ===================== GoatCounter se SRI (síť) =====================
-if (!OFFLINE) {
-  const page = await open();
-  await sleep(3000);
-  const gc = await page.evaluate(() => !!(window.goatcounter && typeof window.goatcounter.count === 'function'));
-  check('GoatCounter loads with SRI', gc && !page.stats.errors.some((e) => /integrity/i.test(e)), `goatcounter.count=${gc}`);
-  await close(page);
 }
 
 await browser.close();
