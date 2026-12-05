@@ -1,4 +1,4 @@
-.PHONY: help setup build dev preview clean deploy login whoami test test-e2e
+.PHONY: help setup build dev preview clean deploy login whoami test test-e2e check-token
 
 # Lokální overrides (CF_ACCOUNT_ID) — mimo git, viz Makefile.local.example.
 -include Makefile.local
@@ -10,6 +10,14 @@ CF_ACCOUNT_ID  ?=
 PREVIEW_PORT   ?= 8091
 WRANGLER       ?= npx --yes wrangler@latest
 
+# Autentizace přes API token (žádný OAuth / prohlížeč). Token se drží v prostředí
+# (např. ~/.bashrc) jako CLOUDFLARE_DEPLOY_API_TOKEN; wrangler čte CLOUDFLARE_API_TOKEN.
+# Potřebné oprávnění tokenu: Account → Cloudflare Pages → Edit.
+# Token se předává shellovou referencí ($$…), aby ho make při výpisu příkazu
+# nerozvinul do terminálu/logu (stejně tak account ID z Makefile.local).
+export CF_ACCOUNT_ID
+CF_ENV = CLOUDFLARE_API_TOKEN="$$CLOUDFLARE_DEPLOY_API_TOKEN" CLOUDFLARE_ACCOUNT_ID="$$CF_ACCOUNT_ID"
+
 help:
 	@echo "igy.cz — I Google You. Dostupné cíle:"
 	@echo "  make setup     — npm install (závislosti Astro)"
@@ -20,9 +28,11 @@ help:
 	@echo "  make test      — jednotkové testy (ETag počítadlo návštěv)"
 	@echo "  make test-e2e  — build + kontrola stránky v Chrome (CHROME_PATH=…, E2E_OFFLINE=1)"
 	@echo ""
-	@echo "  make login     — wrangler login (jednorázově, přes prohlížeč)"
-	@echo "  make whoami    — ověří přihlášení k Cloudflare"
+	@echo "  make whoami    — ověří API token (vypíše Pages projekty účtu)"
 	@echo "  make deploy    — build + nasazení na Cloudflare Pages (projekt $(CF_PROJECT))"
+	@echo ""
+	@echo "Deploy potřebuje v prostředí CLOUDFLARE_DEPLOY_API_TOKEN (API token s oprávněním"
+	@echo "Account → Cloudflare Pages → Edit) a CF_ACCOUNT_ID v Makefile.local."
 	@echo ""
 	@echo "Naživo: https://www.igy.cz  ·  https://$(CF_PROJECT).pages.dev"
 
@@ -41,7 +51,7 @@ dev: node_modules
 # omezená, ale funkce běží. Vyžaduje předchozí `make build`.
 preview: build
 	@echo "→ http://localhost:$(PREVIEW_PORT)/  (Ctrl-C ukončí)"
-	$(WRANGLER) pages dev dist --port $(PREVIEW_PORT) --compatibility-date=2024-01-01
+	$(CF_ENV) $(WRANGLER) pages dev dist --port $(PREVIEW_PORT) --compatibility-date=2024-01-01
 
 clean:
 	rm -rf dist
@@ -52,16 +62,23 @@ test: node_modules
 test-e2e: build
 	npm run test:e2e
 
-login:
-	$(WRANGLER) login
+check-token:
+	@test -n "$$CLOUDFLARE_DEPLOY_API_TOKEN" || { echo "CLOUDFLARE_DEPLOY_API_TOKEN není nastaven — vytvoř API token (Account → Cloudflare Pages → Edit) a exportuj ho, např. v ~/.bashrc"; exit 1; }
+	@test -n "$$CF_ACCOUNT_ID" || { echo "CF_ACCOUNT_ID není nastaven — zkopíruj Makefile.local.example na Makefile.local"; exit 1; }
 
-whoami:
-	$(WRANGLER) whoami
+# OAuth (`wrangler login`) se nepoužívá — deploy jede přes API token.
+login:
+	@echo "make login se nepoužívá: nastav CLOUDFLARE_DEPLOY_API_TOKEN (viz make help)."
+	@exit 1
+
+# `wrangler whoami` s účtovým tokenem (jen Pages Edit) selže na uživatelském
+# endpointu, proto token ověřujeme voláním, které deploy skutečně potřebuje.
+whoami: check-token
+	$(CF_ENV) $(WRANGLER) pages project list
 
 # --- deploy na Cloudflare Pages ---------------------------------------------
-# Nahraje dist/ + zkompiluje functions/ + _headers. Vyžaduje `make login`.
-deploy: build
-	@test -n "$(CF_ACCOUNT_ID)" || { echo "CF_ACCOUNT_ID není nastaven — zkopíruj Makefile.local.example na Makefile.local"; exit 1; }
+# Nahraje dist/ + zkompiluje functions/ + _headers. Vyžaduje CLOUDFLARE_DEPLOY_API_TOKEN.
+deploy: check-token build
 	@echo "→ Cloudflare Pages: projekt $(CF_PROJECT), branch $(CF_BRANCH)"
-	CLOUDFLARE_ACCOUNT_ID=$(CF_ACCOUNT_ID) $(WRANGLER) pages deploy dist \
+	$(CF_ENV) $(WRANGLER) pages deploy dist \
 		--project-name $(CF_PROJECT) --branch $(CF_BRANCH) --commit-dirty=true

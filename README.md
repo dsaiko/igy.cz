@@ -43,16 +43,24 @@ make test       # unit tests (ETag visit counter), no dependencies
 make test-e2e   # build + ~60 checks in real Chrome (puppeteer-core)
 ```
 
-The e2e check needs a local Chrome/Chromium: set `CHROME_PATH` if it isn't in `/Applications`. `E2E_OFFLINE=1` skips the one check that goes to the network (GoatCounter + SRI).
+The e2e check needs a local Chrome/Chromium: it uses the first one found in `/usr/bin/google-chrome`, `/usr/bin/google-chrome-stable`, `/usr/bin/chromium-browser`, `/usr/bin/chromium` or macOS `/Applications/Google Chrome.app`; set `CHROME_PATH` to override. `E2E_OFFLINE=1` skips the one check that goes to the network (GoatCounter + SRI).
 
 Copy `Makefile.local.example` → `Makefile.local` and set your `CF_ACCOUNT_ID`.
 
 ## Deploy
 
+Deploys authenticate with a Cloudflare **API token**, no OAuth or browser login. Create an account API token with the permission **Account → Cloudflare Pages → Edit** and export it in your shell (e.g. in `~/.bashrc`):
+
 ```bash
-make login      # one-time Cloudflare OAuth (opens a browser)
+export CLOUDFLARE_DEPLOY_API_TOKEN=…   # Makefile passes it to wrangler as CLOUDFLARE_API_TOKEN
+```
+
+```bash
+make whoami     # checks the token (lists the account's Pages projects)
 make deploy     # build + wrangler pages deploy → Cloudflare Pages
 ```
+
+`make deploy` stops with an error if `CLOUDFLARE_DEPLOY_API_TOKEN` or `CF_ACCOUNT_ID` is missing.
 
 Live at **https://www.igy.cz** (apex `igy.cz` 301‑redirects to `www`). Also reachable at `igy-cz.pages.dev`.
 
