@@ -1,6 +1,8 @@
 // End-to-end kontrola stránky v reálném Chrome (puppeteer-core).
 // Spuštění:  npm run build && npm run test:e2e
-//   CHROME_PATH=…  cesta k Chrome/Chromium (default: macOS /Applications)
+//   CHROME_PATH=…  cesta k Chrome/Chromium (default: první existující z
+//                  /usr/bin/google-chrome(-stable), /usr/bin/chromium(-browser),
+//                  macOS /Applications/Google Chrome.app)
 //   E2E_OFFLINE=1  přeskočí jediný test, který jde na síť (GoatCounter + SRI)
 //
 // Stránka se servíruje z dist/index.html přes request interception; /api/*
@@ -13,7 +15,18 @@ import { fileURLToPath } from 'node:url';
 
 const ROOT = fileURLToPath(new URL('..', import.meta.url));
 const HTML = fs.readFileSync(ROOT + 'dist/index.html', 'utf8');
-const CHROME = process.env.CHROME_PATH || '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome';
+const CHROME_CANDIDATES = [
+  '/usr/bin/google-chrome',
+  '/usr/bin/google-chrome-stable',
+  '/usr/bin/chromium-browser',
+  '/usr/bin/chromium',
+  '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome',
+];
+const CHROME = process.env.CHROME_PATH || CHROME_CANDIDATES.find((p) => fs.existsSync(p));
+if (!CHROME) {
+  console.error('Chrome/Chromium nenalezen — nastav CHROME_PATH. Zkoušeno: ' + CHROME_CANDIDATES.join(', '));
+  process.exit(1);
+}
 const OFFLINE = !!process.env.E2E_OFFLINE;
 const ORIGIN = 'http://localhost:8093';
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
@@ -217,7 +230,7 @@ for (const def of [false, true]) {
   const toast = await page.$eval('#toast', (t) => t.classList.contains('show') && t.textContent).catch(() => null);
   check('copy: toast + row', /I saw what you copied/.test(toast || '') && /From your hardware/.test(await text(page, 'v-b-copy')), toast);
   const story = await text(page, 'ds-story');
-  check('report: device, place, time, duration, copy', /The subject uses/.test(story) && /Testov/.test(story) && /local time/.test(story) && /been here for/.test(story) && /copied/.test(story), story.slice(0, 200));
+  check('report: device, place, time, duration, copy', /The subject (uses|runs) /.test(story) && /Testov/.test(story) && /local time/.test(story) && /been here for/.test(story) && /copied/.test(story), story.slice(0, 200));
   const s1 = await text(page, 'ds-story'); await sleep(2100);
   check('report keeps updating', s1 !== (await text(page, 'ds-story')));
   // výběr textu ve spisu musí přežít živou aktualizaci
